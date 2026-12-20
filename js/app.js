@@ -1,0 +1,60 @@
+import { CONFIG as C } from "./config.js";
+import { gh } from "./api.js";
+const U = C.user, $ = s => document.querySelector(s), view = $("#view");
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const S = { user: null, repos: null, events: null, errs: [], loading: true, q: "", sort: "updated", lang: "All" };
+const ROUTES = { home: "Home", profile: "Profile", repos: "Repositories", projects: "Projects", tech: "Technologies", activity: "Activity", about: "About" };
+$("#links").innerHTML = Object.entries(ROUTES).map(([k, v]) => `<a href="#/${k}" data-r="${k}">${v}</a>`).join("");
+const ago = d => { const s = (Date.now() - new Date(d)) / 1e3, u = [[31536e3, "year"], [2592e3, "month"], [86400, "day"], [3600, "hour"], [60, "minute"]]; for (const [n, l] of u) if (s >= n) { const v = Math.floor(s / n); return v + " " + l + (v > 1 ? "s" : "") + " ago"; } return "just now"; };
+const num = n => n == null ? "—" : Number(n).toLocaleString();
+const skel = n => `<div class="grid">${Array(n).fill('<div class="sk"></div>').join("")}</div>`;
+const note = () => S.errs.length ? `<div class="notice" role="status">Live GitHub data couldn't be fully loaded (${esc([...new Set(S.errs)].join("; "))}). Showing what is available; unavailable numbers appear as “—”.</div>` : "";
+const sum = (k) => S.repos ? S.repos.reduce((a, r) => a + (r[k] || 0), 0) : null;
+const stats = () => `<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(140px,1fr))">${[["REPOSITORIES", S.user?.public_repos ?? S.repos?.length], ["STARS", sum("stargazers_count")], ["FOLLOWERS", S.user?.followers], ["FOLLOWING", S.user?.following]].map(([l, v]) => `<div class="glass card stat"><b>${num(v)}</b><span>${l}</span></div>`).join("")}</div>`;
+const avatar = () => `<img class="avatar" src="${esc(S.user?.avatar_url || `https://github.com/${U}.png`)}" alt="Avatar of ${U}" onerror="this.removeAttribute('src')">`;
+const repoCard = r => `<a class="glass card" href="${esc(r.html_url)}" target="_blank" rel="noopener"><h3>${esc(r.name)}</h3><p>${esc(r.description || "No description provided.")}</p><div class="meta"><span>${esc(r.language || "—")}</span><span>★ ${num(r.stargazers_count)}</span><span>⑂ ${num(r.forks_count)}</span><span>Updated ${ago(r.pushed_at || r.updated_at)}</span></div></a>`;
+const icons = items => `<div class="icons">${items.map(([l, id]) => id ? `<img src="https://skillicons.dev/icons?theme=light&i=${id}" alt="${esc(l)}" title="${esc(l)}" loading="lazy" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'chip',textContent:this.alt}))">` : `<span class="chip">${esc(l)}</span>`).join("")}</div>`;
+const evText = e => { const r = e.repo?.name?.replace(U + "/", "") || "", p = e.payload || {}; return ({ PushEvent: `Pushed ${p.size ?? p.commits?.length ?? ""} commit(s) to ${r}`, CreateEvent: `Created ${p.ref_type || "item"} in ${r}`, WatchEvent: `Starred ${r}`, ForkEvent: `Forked ${r}`, IssuesEvent: `${p.action} an issue in ${r}`, PullRequestEvent: `${p.action} a pull request in ${r}`, DeleteEvent: `Deleted ${p.ref_type || "item"} in ${r}`, PublicEvent: `Made ${r} public`, ReleaseEvent: `Published a release in ${r}` }[e.type]) || `${e.type.replace("Event", "")} in ${r}`; };
+
+const pages = {
+  home: () => `<section class="glass hero"><div><div class="tag">AQUA SYSTEM · PERSONAL DEVELOPER ENVIRONMENT</div><h1>AYUEON</h1><div class="tag">${C.tagline}</div><p style="max-width:56ch">${esc(C.intro)}</p><p><b>Now:</b> ${esc(C.currently)}</p><a class="btn" href="#/projects">Projects</a><a class="btn" href="#/repos">Repositories</a><a class="btn" href="https://github.com/${U}" target="_blank" rel="noopener">GitHub ↗</a></div>${avatar()}</section>${note()}${S.loading ? skel(4) : stats()}
+    <h2>FEATURED PROJECTS</h2><div class="grid">${C.projects.slice(0, 3).map(p => `<a class="glass card" href="#/projects"><div class="tag" style="letter-spacing:3px">PROJECT ${p.n}</div><h3>${esc(p.title)}</h3><p>${esc(p.desc)}</p></a>`).join("")}</div>
+    <h2>TECHNOLOGY STACK</h2><div class="glass pad">${icons(Object.values(C.tech).flat().filter(([, i]) => i).filter((v, i, a) => a.findIndex(x => x[1] === v[1]) === i))}</div>`,
+  profile: () => `<section class="glass hero"><div><h1 style="font-size:clamp(32px,6vw,64px)">${esc(S.user?.name || U)}</h1><div class="tag">@${U}</div><p>${esc(S.user?.bio || C.intro)}</p><div class="meta"><span>📍 ${esc(S.user?.location || C.location)}</span><span>${esc(C.identity)}</span>${S.user?.blog ? `<a href="${esc(/^https?:/.test(S.user.blog) ? S.user.blog : "https://" + S.user.blog)}" target="_blank" rel="noopener">${esc(S.user.blog)}</a>` : ""}</div>${C.social.map(s => `<a class="btn" href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.label)}</a>`).join("")}</div>${avatar()}</section>${note()}${S.loading ? skel(4) : stats()}
+    <div class="grid"><div class="glass card"><h3>Skills</h3>${C.interests.map(i => `<span class="chip">${esc(i)}</span>`).join("")}</div><div class="glass card"><h3>Education</h3>${C.education.map(e => `<p>${esc(e)}</p>`).join("")}</div><div class="glass card"><h3>Achievements</h3>${C.achievements.length ? C.achievements.map(a => `<p>${esc(a)}</p>`).join("") : "<p>Nothing listed yet. Add real achievements in js/config.js.</p>"}</div></div>
+    <h2>RECENT ACTIVITY</h2>${activityList()}`,
+  repos: () => `${note()}<h2>REPOSITORIES</h2><div class="glass bar"><input id="q" type="search" placeholder="Search repositories…" aria-label="Search repositories" value="${esc(S.q)}"><select id="sort" aria-label="Sort"><option value="updated">Recently updated</option><option value="stars">Most stars</option><option value="name">Name A–Z</option></select></div><div id="langs"></div><div id="list"></div>`,
+  projects: () => `<h2>PROJECT LABORATORY</h2>${note()}<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,480px),1fr))">${C.projects.map(p => { const m = S.repos?.find(r => p.match.some(k => r.name.toLowerCase().includes(k))); return `<article class="glass card"><div class="tag" style="letter-spacing:3px">PROJECT ${p.n}</div><h3 style="font-size:26px">${esc(p.title)}</h3><p>${esc(p.desc)}</p><div>${p.tech.map(t => `<span class="chip">${esc(t)}</span>`).join("")}</div><div class="meta"><span>Status: ${m ? "Repository found · updated " + ago(m.pushed_at) : S.loading ? "checking…" : "No matching repository yet"}</span></div>${m ? `<a class="btn" href="${esc(m.html_url)}" target="_blank" rel="noopener">View on GitHub ↗</a>` : `<a class="btn" href="#/repos">Browse repositories</a>`}</article>`; }).join("")}</div>`,
+  tech: () => `<h2>TECHNOLOGY ECOSYSTEM</h2><div class="grid">${Object.entries(C.tech).map(([k, v]) => `<div class="glass card"><h3>${esc(k)}</h3>${icons(v)}</div>`).join("")}</div>`,
+  activity: () => { const langs = {}; (S.repos || []).forEach(r => r.language && (langs[r.language] = (langs[r.language] || 0) + 1)); const L = Object.entries(langs).sort((a, b) => b[1] - a[1]); return `<h2>ACTIVITY</h2>${note()}${S.loading ? skel(4) : stats()}<div class="glass pad"><h3>Contribution graph</h3><img class="chart" src="https://ghchart.rshah.org/00CFFF/${U}" alt="Contribution graph for ${U}"></div><div class="grid"><div class="glass card"><h3>Languages across public repositories</h3>${L.length ? L.map(([l, n]) => `<span class="chip">${esc(l)} · ${n}</span>`).join("") : "<p>—</p>"}</div><div class="glass card"><h3>Recently updated</h3>${(S.repos || []).slice(0, 5).map(r => `<p><a href="${esc(r.html_url)}" target="_blank" rel="noopener">${esc(r.name)}</a> · ${ago(r.pushed_at)}</p>`).join("") || "<p>—</p>"}</div></div><h2>RECENT PUBLIC ACTIVITY</h2>${activityList()}`; },
+  about: () => `<h2>ABOUT THIS HUMAN.EXE</h2><section class="glass pad"><p style="font-size:18px;max-width:70ch">${esc(C.intro)}</p><p><b>Identity:</b> ${esc(C.identity)} · <b>Location:</b> ${esc(C.location)}</p></section><div class="grid">${[["01", "ARTIFICIAL INTELLIGENCE", "Machine learning, computer vision and intelligent systems."], ["02", "EMBEDDED SYSTEMS", "Microcontrollers, ESP32, IoT and hardware-software integration."], ["03", "ELECTRONICS", "Circuit design, PCB development, sensors and instrumentation."], ["04", "ENGINEERING", "Scientific experimentation, prototyping and solving practical problems."]].map(([n, t, d]) => `<div class="glass card"><div class="tag" style="letter-spacing:3px">${n}</div><h3>${t}</h3><p>${d}</p></div>`).join("")}</div>`
+};
+function activityList() { if (S.loading) return skel(2); if (!S.events) return `<div class="glass pad">Recent activity is unavailable right now.</div>`; if (!S.events.length) return `<div class="glass pad">No recent public activity.</div>`; return `<div class="glass pad"><ul class="tl">${S.events.slice(0, 12).map(e => `<li>${esc(evText(e))}<br><small>${ago(e.created_at)}</small></li>`).join("")}</ul></div>`; }
+function drawRepos() {
+  const list = $("#list"), lg = $("#langs"); if (!list) return;
+  if (S.loading) { list.innerHTML = skel(6); return; }
+  if (!S.repos) { list.innerHTML = `<div class="glass pad">Repositories couldn't be loaded. <a href="https://github.com/${U}?tab=repositories" target="_blank" rel="noopener">View them on GitHub ↗</a></div>`; return; }
+  const langs = ["All", ...new Set(S.repos.map(r => r.language).filter(Boolean))];
+  lg.innerHTML = langs.map(l => `<button class="chip ${l === S.lang ? "on" : ""}" data-l="${esc(l)}">${esc(l)}</button>`).join("");
+  const q = S.q.toLowerCase(); let rs = S.repos.filter(r => (S.lang === "All" || r.language === S.lang) && (!q || (r.name + " " + (r.description || "") + " " + (r.topics || []).join(" ")).toLowerCase().includes(q)));
+  rs.sort(S.sort === "stars" ? (a, b) => b.stargazers_count - a.stargazers_count : S.sort === "name" ? (a, b) => a.name.localeCompare(b.name) : (a, b) => new Date(b.pushed_at) - new Date(a.pushed_at));
+  list.innerHTML = rs.length ? `<div class="grid">${rs.map(repoCard).join("")}</div>` : `<div class="glass pad">${S.repos.length ? "No repositories match." : "No public repositories yet."}</div>`;
+}
+function render() {
+  const r = (location.hash.match(/^#\/(\w+)/) || [])[1]; const k = pages[r] ? r : "home";
+  view.innerHTML = pages[k](); document.title = (k === "home" ? "" : ROUTES[k] + " · ") + "AYUEON.EXE — Aqua System";
+  document.querySelectorAll("#links a").forEach(a => { a.classList.toggle("on", a.dataset.r === k); a.toggleAttribute("aria-current", a.dataset.r === k); });
+  if (k === "repos") { drawRepos(); const q = $("#q"), s = $("#sort"); if (s) s.value = S.sort; q?.addEventListener("input", e => { S.q = e.target.value; drawRepos(); }); s?.addEventListener("change", e => { S.sort = e.target.value; drawRepos(); }); $("#langs").addEventListener("click", e => { const l = e.target.dataset?.l; if (l) { S.lang = l; drawRepos(); } }); }
+}
+let last; addEventListener("hashchange", () => { render(); scrollTo(0, 0); view.focus({ preventScroll: true }); });
+(async () => {
+  render();
+  const [u, r, e] = await Promise.allSettled([gh(`users/${U}`), gh(`users/${U}/repos?per_page=100&sort=pushed`), gh(`users/${U}/events/public?per_page=20`)]);
+  const take = (x, f) => x.status === "fulfilled" ? (S[f] = x.value.data) : S.errs.push(x.reason.message);
+  take(u, "user"); take(r, "repos"); take(e, "events"); S.loading = false; render();
+})();
+// atmosphere
+if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
+  const bg = $("#bg"); for (let i = 0; i < 16; i++) { const b = document.createElement("i"), s = 8 + Math.random() * 34; b.className = "bub"; b.style.cssText = `width:${s}px;height:${s}px;left:${Math.random() * 100}%;--dx:${(Math.random() - .5) * 120}px;animation-duration:${14 + Math.random() * 22}s;animation-delay:-${Math.random() * 30}s`; bg.appendChild(b); }
+  const c = $("#cursor"); addEventListener("pointermove", e => { c.style.opacity = 1; c.style.transform = `translate(${e.clientX}px,${e.clientY}px)`; }, { passive: true }); document.addEventListener("mouseleave", () => c.style.opacity = 0);
+}
